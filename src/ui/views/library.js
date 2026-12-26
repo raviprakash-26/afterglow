@@ -3,7 +3,7 @@ import { trackList } from '../rows.js';
 import { plural } from '../../core/format.js';
 
 export const matches = (item, query) =>
-  !query || `${item.title} ${item.artist} ${item.album ?? ''}`.toLowerCase().includes(query.toLowerCase());
+  !query || `${item.title} ${item.artist} ${item.composer ?? ''} ${item.album ?? ''}`.toLowerCase().includes(query.toLowerCase());
 
 const SORTS = {
   added: ['Recently added', (a, b, order) => order.get(b.id) - order.get(a.id)],
