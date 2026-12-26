@@ -13,6 +13,7 @@ import { registerMediaSessionHandlers } from './services/media-session.js';
 import { $, h, closeMenu, icon, toast } from './ui/dom.js';
 import { Artwork } from './ui/artwork.js';
 import { PlayerUI } from './ui/player.js';
+import { bindPullToRefresh } from './ui/pull-refresh.js';
 import { markPlaying, queueList } from './ui/rows.js';
 import { libraryView } from './ui/views/library.js';
 import { searchView } from './ui/views/search.js';
@@ -431,6 +432,28 @@ function saveSession() {
   }, 250);
 }
 
+async function refreshSonora() {
+  updateWrappedPlayback();
+  const uid = controller.queue.current?.uid;
+  const saved = uid && controller.resumeAt?.uid === uid ? controller.resumeAt.time : 0;
+  const time = controller.loaded ? controller.time : saved;
+  try {
+    await Promise.all([
+      store.setValue('session', { queue: controller.queue.toJSON(), uid, time }),
+      store.setValue('wrapped.stats.v1', wrappedStats),
+    ]);
+  } catch (error) {
+    console.warn('Could not save the latest session before refresh', error);
+  }
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    await registration?.update();
+  } catch {
+    // A failed update check should not prevent the user from reloading the player.
+  }
+  location.reload();
+}
+
 async function start() {
   applyAppearance();
   document.querySelectorAll('[data-icon-name]').forEach((el) => el.prepend(icon(el.dataset.iconName)));
@@ -516,6 +539,13 @@ document.querySelectorAll('[data-view]').forEach((button) => button.addEventList
   app.go(button.dataset.view);
 }));
 $('#clear-queue').addEventListener('click', () => controller.clearUpcoming());
+
+bindPullToRefresh({
+  element: $('#view'),
+  indicator: $('#pull-refresh'),
+  label: $('#pull-refresh-label'),
+  onRefresh: refreshSonora,
+});
 
 const searchInput = $('#search-input');
 searchInput.addEventListener('input', () => {
