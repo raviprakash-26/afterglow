@@ -49,7 +49,7 @@ export class Controller extends EventTarget {
 
   onState(engine, state) {
     if (engine !== this.engine) return;
-    if (state === 'ended') return this.next({ auto: true });
+    if (state === 'ended') { this.emit('ended'); return this.next({ auto: true }); }
     if (state === 'playing') {
       this.failures = 0;
       // YouTube may not keep playing from a hidden page.
