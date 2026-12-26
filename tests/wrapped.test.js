@@ -49,3 +49,11 @@ test('lists only years with data plus the current year', () => {
   recordYouTubePlay(stats, new Date(2025, 5, 10).getTime());
   assert.deepEqual(availableWrappedYears(stats, 2026), [2026, 2025]);
 });
+
+test('keeps artist labels attached to the correct song when titles match', () => {
+  const stats = emptyWrappedStats();
+  recordLocalPlay(stats, { source: 'local', id: 'one', title: 'Theme', artist: 'Artist One' }, date(4));
+  recordLocalPlay(stats, { source: 'local', id: 'two', title: 'Theme', artist: 'Artist Two' }, date(4));
+  const summary = summarizeWrapped(stats, 2026);
+  assert.deepEqual(summary.topSongs.map((song) => song.artist), ['Artist One', 'Artist Two']);
+});
