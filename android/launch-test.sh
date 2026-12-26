@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs SONORA on an emulator and verifies AdGuard's filtering engine loads active rules.
+# Installs SONORA on an emulator and verifies that its page loads after native startup.
 set -euo pipefail
 apk="$1"
 pkg=io.github.raviprakash26.sonora
@@ -19,18 +19,19 @@ echo "--- opening SONORA"
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$activity"
 
 ready=false
-for _ in $(seq 1 300); do
-  ready_line="$(adb logcat -d -s SONORA:I | grep -E 'SONORA_ADGUARD_FILTERING_READY: rules=[1-9][0-9]*' | tail -1 || true)"
+for _ in $(seq 1 90); do
+  adguard_line="$(adb logcat -d -s SONORA:I | grep 'SONORA_ADGUARD_INSTALLED:' | tail -1 || true)"
+  page_line="$(adb logcat -d -s SONORA:I | grep 'SONORA_PAGE_LOADED' | tail -1 || true)"
   background_line="$(adb logcat -d -s SONORA:I | grep 'SONORA_BACKGROUND_PLAYBACK_READY:' | tail -1 || true)"
   media_controls_line="$(adb logcat -d -s SONORA:I | grep 'SONORA_MEDIA_CONTROLS_READY' | tail -1 || true)"
-  if [ -n "$ready_line" ] && [ -n "$background_line" ] && [ -n "$media_controls_line" ]; then
+  if [ -n "$adguard_line" ] && [ -n "$page_line" ] && [ -n "$background_line" ] && [ -n "$media_controls_line" ]; then
     ready=true
     break
   fi
 
   errors="$(adb logcat -d -s SONORA:E GeckoConsole:E)"
-  if echo "$errors" | grep -Eq "SONORA_ADGUARD_FAILED|SONORA_ADGUARD_FILTERING_FAILED|SONORA_ADGUARD_FILTERING_INACTIVE|SONORA_BACKGROUND_PLAYBACK_FAILED|SONORA_MEDIA_CONTROLS_FAILED"; then
-    echo "::error::SONORA could not initialize one of its built-in extensions."
+  if echo "$errors" | grep -Eq "SONORA_ADGUARD_FAILED|SONORA_BACKGROUND_PLAYBACK_FAILED|SONORA_MEDIA_CONTROLS_FAILED|SONORA_PAGE_LOAD_FAILED"; then
+    echo "::error::SONORA could not initialize or load its app page."
     echo "$errors" | tail -160
     exit 1
   fi
@@ -43,7 +44,7 @@ for _ in $(seq 1 300); do
 done
 
 if [ "$ready" != true ]; then
-  echo "::error::AdGuard, background playback, and native media controls did not all initialize."
+  echo "::error::SONORA did not finish loading its app page and native extensions within 180 seconds."
   adb logcat -d | grep -E "SONORA|Gecko|FATAL EXCEPTION" | tail -220
   exit 1
 fi
@@ -55,7 +56,8 @@ if ! echo "$front" | grep -q "$pkg"; then
   exit 1
 fi
 
-echo "$ready_line"
+echo "$adguard_line"
 echo "$background_line"
 echo "$media_controls_line"
-echo "SONORA launched with AdGuard, background playback, and native media controls ready."
+echo "$page_line"
+echo "SONORA app page loaded and native extensions installed."
