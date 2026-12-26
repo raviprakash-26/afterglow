@@ -466,6 +466,12 @@ async function start() {
 /* ---------- Events ---------- */
 library.addEventListener('change', () => { player.actions(); scheduleRender(); });
 controller.addEventListener('notice', (e) => toast(e.detail));
+controller.addEventListener('ended', () => {
+  if (controller.queue.current?.uid === wrappedUid) {
+    wrappedCounted = false;
+    wrappedLastAt = 0;
+  }
+});
 let lyricsFor = null;
 controller.addEventListener('track', () => {
   const uid = controller.queue.current?.uid ?? null;
