@@ -56,8 +56,8 @@ export class Library extends EventTarget {
 
   // A queue/playlist item for a local track (no blobs inside, so it saves cheaply).
   itemFor(track) {
-    const { id, title, artist, album, duration } = track;
-    return { source: 'local', id, title, artist, album, duration };
+    const { id, title, artist, composer, album, duration } = track;
+    return { source: 'local', id, title, artist, composer, album, duration };
   }
 
   localItems() { return [...this.tracks.values()].map((t) => this.itemFor(t)); }
@@ -108,6 +108,7 @@ export class Library extends EventTarget {
           id: crypto.randomUUID(),
           title: tags.title,
           artist: tags.artist ?? 'Unknown artist',
+          composer: tags.composer ?? '',
           album: tags.album ?? '',
           duration,
           fileName: file.name,
