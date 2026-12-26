@@ -17,6 +17,8 @@ import { markPlaying, queueList } from './ui/rows.js';
 import { libraryView } from './ui/views/library.js';
 import { searchView } from './ui/views/search.js';
 import { playlistsView } from './ui/views/playlists.js';
+import { wrappedView } from './ui/views/wrapped.js';
+import { emptyWrappedStats, recordLocalPlay, addLocalListeningTime, recordYouTubePlay, addYouTubeWatchTime } from './core/wrapped.js';
 import { settingsView } from './ui/views/settings.js';
 import { followLyrics, lyricsView } from './ui/views/lyrics.js';
 
@@ -24,6 +26,7 @@ const VIEWS = {
   library: libraryView,
   search: searchView,
   playlists: playlistsView,
+  wrapped: wrappedView,
   queue: (app) => [h('header', { class: 'view-head' }, h('h1', {}, 'Up next')), queueList(app)],
   settings: settingsView,
   lyrics: lyricsView,
@@ -32,6 +35,7 @@ const emptySearch = () => ({ query: '', musicOnly: true, items: [], nextPageToke
 
 const settings = store.loadSettings();
 const library = new Library();
+const wrappedStats = emptyWrappedStats();
 const controller = new Controller(new Queue(), settings.volume, settings.muted);
 controller.setBackgroundPlayback(settings.backgroundPlayback);
 // With a relay, a key saved in this browser earlier is no longer used.
@@ -372,6 +376,50 @@ async function fillDetails(items) {
 /* ---------- Session ---------- */
 let restored = false;
 let saveTimer = 0;
+let wrappedSaveTimer = 0;
+let wrappedUid = null;
+let wrappedCounted = false;
+let wrappedLastAt = 0;
+
+function saveWrapped(immediate = false) {
+  clearTimeout(wrappedSaveTimer);
+  const write = () => store.setValue('wrapped.stats.v1', wrappedStats).catch(console.warn);
+  if (immediate) write();
+  else wrappedSaveTimer = setTimeout(write, 500);
+}
+
+function updateWrappedPlayback() {
+  const entry = controller.queue.current;
+  const item = entry?.item;
+  const uid = entry?.uid ?? null;
+  if (uid !== wrappedUid) {
+    wrappedUid = uid;
+    wrappedCounted = false;
+    wrappedLastAt = 0;
+  }
+  if (!entry || !item || controller.state !== 'playing' || !controller.loaded) {
+    wrappedLastAt = 0;
+    return;
+  }
+
+  const now = Date.now();
+  if (!wrappedCounted) {
+    if (item.source === 'youtube') recordYouTubePlay(wrappedStats, now);
+    else recordLocalPlay(wrappedStats, item, now);
+    wrappedCounted = true;
+    saveWrapped();
+  }
+  if (wrappedLastAt) {
+    // A capped wall-clock delta avoids counting long pauses if a background timer is delayed.
+    const seconds = Math.min(30, Math.max(0, (now - wrappedLastAt) / 1000));
+    if (seconds >= 1) {
+      if (item.source === 'youtube') addYouTubeWatchTime(wrappedStats, seconds, now);
+      else addLocalListeningTime(wrappedStats, item, seconds, now);
+      saveWrapped();
+    }
+  }
+  wrappedLastAt = now;
+}
 function saveSession() {
   if (!restored) return;
   clearTimeout(saveTimer);
@@ -389,6 +437,12 @@ async function start() {
   render();
   try {
     await library.load();
+    const savedWrapped = await store.getValue('wrapped.stats.v1');
+    if (savedWrapped?.version === 1) {
+      wrappedStats.startedAt = savedWrapped.startedAt ?? null;
+      wrappedStats.localRecords = Array.isArray(savedWrapped.localRecords) ? savedWrapped.localRecords : [];
+      wrappedStats.youtubeMonths = Array.isArray(savedWrapped.youtubeMonths) ? savedWrapped.youtubeMonths : [];
+    }
     const session = await store.getValue('session');
     if (session && !controller.queue.current) {
       const entries = session.queue.entries.filter((e) => e.item.source === 'youtube' || library.tracks.has(e.item.id));
@@ -414,6 +468,12 @@ library.addEventListener('change', () => { player.actions(); scheduleRender(); }
 controller.addEventListener('notice', (e) => toast(e.detail));
 let lyricsFor = null;
 controller.addEventListener('track', () => {
+  const uid = controller.queue.current?.uid ?? null;
+  if (uid !== wrappedUid) {
+    wrappedUid = uid;
+    wrappedCounted = false;
+    wrappedLastAt = 0;
+  }
   markPlaying(app);
   saveSession();
   const uid = controller.queue.current?.uid;
@@ -424,14 +484,21 @@ controller.addEventListener('track', () => {
   lyricsFor = uid;
 });
 controller.addEventListener('queue', () => { if (app.view === 'queue') scheduleRender(); markPlaying(app); saveSession(); });
-controller.addEventListener('state', saveSession);
+controller.addEventListener('state', () => { saveSession(); updateWrappedPlayback(); });
 controller.addEventListener('volume', () => {
   settings.volume = controller.volume;
   settings.muted = controller.muted;
   store.saveSettings(settings);
 });
-setInterval(() => controller.isPlaying && saveSession(), 5000);
-addEventListener('pagehide', saveSession);
+setInterval(() => {
+  updateWrappedPlayback();
+  if (controller.isPlaying) saveSession();
+}, 5000);
+addEventListener('pagehide', () => {
+  updateWrappedPlayback();
+  saveWrapped(true);
+  saveSession();
+});
 document.addEventListener('visibilitychange', () => {
   controller.checkSleep();
   controller.onVisibility(document.hidden);
