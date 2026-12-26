@@ -2,6 +2,7 @@
 const FRAMES = {
   TIT2: 'title', TT2: 'title',
   TPE1: 'artist', TP1: 'artist',
+  TCOM: 'composer', TCM: 'composer',
   TALB: 'album', TAL: 'album',
   TRCK: 'track', TRK: 'track',
 };
