@@ -65,7 +65,7 @@ function aggregate(records, keyFor, labelFor) {
     const label = clean(labelFor(record));
     if (!label) continue;
     const key = keyFor(record, label);
-    const current = grouped.get(key) ?? { name: label, plays: 0, seconds: 0 };
+    const current = grouped.get(key) ?? { id: key, name: label, plays: 0, seconds: 0 };
     current.plays += record.plays;
     current.seconds += record.seconds;
     grouped.set(key, current);
@@ -87,7 +87,7 @@ export function summarizeWrapped(stats, year) {
   const topSongs = aggregate(local, (record) => record.id, (record) => record.title)
     .map((song) => ({
       ...song,
-      artist: local.find((record) => record.title === song.name && record.artist)?.artist ?? '',
+      artist: local.find((record) => record.id === song.id && record.artist)?.artist ?? '',
     }))
     .sort((a, b) => b.plays - a.plays || b.seconds - a.seconds)
     .slice(0, 5);
