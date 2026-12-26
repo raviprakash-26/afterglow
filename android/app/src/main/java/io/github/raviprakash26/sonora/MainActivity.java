@@ -55,7 +55,6 @@ public final class MainActivity extends Activity {
     private static volatile MediaSession.PositionState currentPosition;
     private static volatile Bitmap currentArtwork;
     private static volatile boolean currentPlaying;
-    private static final long ADGUARD_FILTERING_STARTUP_TIMEOUT_MS = 660_000L;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean sonoraPageLoaded;
@@ -130,6 +129,24 @@ public final class MainActivity extends Activity {
         }
 
         sharedSession.setContentDelegate(new GeckoSession.ContentDelegate() {});
+        sharedSession.setProgressDelegate(new GeckoSession.ProgressDelegate() {
+            @Override
+            public void onPageStart(GeckoSession session, String url) {
+                Log.i(TAG, "SONORA_PAGE_START: " + url);
+            }
+
+            @Override
+            public void onPageStop(GeckoSession session, boolean success) {
+                if (success) {
+                    Log.i(TAG, "SONORA_PAGE_LOADED");
+                } else {
+                    Log.e(TAG, "SONORA_PAGE_LOAD_FAILED");
+                    Toast.makeText(MainActivity.this,
+                            "Sonora could not load. Check your internet connection and try again.",
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        });
         sharedSession.setPermissionDelegate(new GeckoSession.PermissionDelegate() {
             @Override
             public GeckoResult<Integer> onContentPermissionRequest(
@@ -234,8 +251,8 @@ public final class MainActivity extends Activity {
 
         geckoView.setSession(sharedSession);
 
-        // Install AdGuard, then wait for its background engine to report that
-        // default filters have been loaded before opening the SONORA site.
+        // Install AdGuard without blocking the player on its filter-download/
+        // database startup. A slow filter engine must never leave the app blank.
         runtime.getWebExtensionController()
                 .ensureBuiltIn(ADGUARD_ASSET_URI, getString(R.string.adguard_extension_id))
                 .accept(extension -> runOnUiThread(() -> {
@@ -269,8 +286,8 @@ public final class MainActivity extends Activity {
                                                 "AdGuard started, but no active filtering rules were loaded.",
                                                 Toast.LENGTH_LONG).show();
                                     }
-                                    adGuardStartupComplete = true;
-                                    loadSonoraOnce();
+                                    // Filtering becoming ready is useful telemetry, but it is
+                                    // deliberately not a prerequisite for showing the player.
                                 });
                             } else if ("FILTERING_FAILED".equals(type)) {
                                 String error = payload.optString("error", "unknown initialization error");
@@ -281,16 +298,8 @@ public final class MainActivity extends Activity {
                     }, "sonora");
 
                     Log.i(TAG, "SONORA_ADGUARD_INSTALLED: " + extension.id);
-                    mainHandler.postDelayed(() -> {
-                        if (!adGuardStartupComplete) {
-                            adGuardStartupComplete = true;
-                            Log.e(TAG, "SONORA_ADGUARD_FILTERING_TIMEOUT: engine did not report active rules");
-                            Toast.makeText(this,
-                                    "AdGuard is taking too long to initialize. SONORA will open without confirmed filtering.",
-                                    Toast.LENGTH_LONG).show();
-                            loadSonoraOnce();
-                        }
-                    }, ADGUARD_FILTERING_STARTUP_TIMEOUT_MS);
+                    adGuardStartupComplete = true;
+                    loadSonoraOnce();
                 }), error -> runOnUiThread(() -> reportAdGuardStartupFailure(
                         error == null ? "unknown installation error" : error.getMessage())));
         runtime.getWebExtensionController()
