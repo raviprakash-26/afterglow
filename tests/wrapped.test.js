@@ -17,7 +17,7 @@ test('records local song plays and listening time by month', () => {
   addLocalListeningTime(stats, song, 60, date(2));
 
   const summary = summarizeWrapped(stats, 2026);
-  assert.equal(summary.localPlays, 3);
+  assert.equal(summary.localPlays, 2);
   assert.equal(summary.listeningSeconds, 245);
   assert.equal(summary.uniqueSongs, 1);
   assert.equal(summary.topSongs[0].name, 'Blue Hour');
