@@ -93,6 +93,11 @@ export function settingsView(app) {
       slider(app, 'glow', 'Glow', 0, 100, '%'),
       slider(app, 'blur', 'Glass blur', 0, 48, 'px')),
 
+    h('section', { class: 'panel' },
+      h('h2', {}, 'Your Wrapped'),
+      h('p', {}, 'See your listening highlights, most-played songs and yearly music summary.'),
+      h('button', { type: 'button', class: 'button primary', onclick: () => app.go('wrapped') }, 'Open Wrapped')),
+
     equalizer(app),
 
     h('section', { class: 'panel' },
