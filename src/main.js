@@ -59,7 +59,7 @@ controller.connect(engines);
 engines.local.setEqualizer(settings.eq);
 
 const app = {
-  settings, library, controller, api, engines,
+  settings, library, controller, api, engines, wrappedStats,
   artwork: new Artwork(library),
   view: 'library',
   params: {},
@@ -505,7 +505,6 @@ controller.addEventListener('track', () => {
   }
   markPlaying(app);
   saveSession();
-  const uid = controller.queue.current?.uid;
   if (app.view === 'lyrics') {
     if (uid !== lyricsFor) $('#view').scrollTop = 0;
     scheduleRender();
