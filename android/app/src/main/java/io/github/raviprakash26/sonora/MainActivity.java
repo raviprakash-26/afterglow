@@ -1,6 +1,8 @@
 package io.github.raviprakash26.sonora;
 
 import android.Manifest;
+import android.animation.ArgbEvaluator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
@@ -16,10 +18,13 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.util.Log;
+import android.view.Gravity;
+import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+import android.widget.VideoView;
 
 import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoRuntime;
@@ -57,6 +62,44 @@ public final class MainActivity extends Activity {
     private static volatile boolean currentPlaying;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private static final int APP_BACKGROUND = 0xFF0E1B2C;
+    private static final int SPLASH_DARK_BACKGROUND = 0xFF0E1B2C;
+    private static final int SPLASH_LIGHT_BACKGROUND = 0xFFEDF3F8;
+    private static final int SPLASH_LIGHT_TRANSITION_MS = 2350;
+
+    private FrameLayout rootLayout;
+    private VideoView splashVideoView;
+    private ValueAnimator splashBackgroundAnimator;
+    private int currentSplashBackgroundColor = SPLASH_DARK_BACKGROUND;
+    private boolean splashPrepared;
+    private boolean splashFinished;
+    private boolean splashActivityResumed;
+    private boolean splashBackgroundTransitionStarted;
+
+    private final Runnable splashBackgroundRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (splashFinished || splashVideoView == null || rootLayout == null
+                    || !splashActivityResumed) return;
+
+            int positionMs = splashVideoView.getCurrentPosition();
+            if (positionMs < SPLASH_LIGHT_TRANSITION_MS) {
+                mainHandler.postDelayed(this, SPLASH_LIGHT_TRANSITION_MS - positionMs);
+                return;
+            }
+
+            splashBackgroundTransitionStarted = true;
+            if (splashBackgroundAnimator != null) splashBackgroundAnimator.cancel();
+            splashBackgroundAnimator = ValueAnimator.ofObject(
+                    new ArgbEvaluator(), currentSplashBackgroundColor, SPLASH_LIGHT_BACKGROUND);
+            splashBackgroundAnimator.setDuration(450);
+            splashBackgroundAnimator.addUpdateListener(animation -> {
+                currentSplashBackgroundColor = (Integer) animation.getAnimatedValue();
+                if (rootLayout != null) rootLayout.setBackgroundColor(currentSplashBackgroundColor);
+            });
+            splashBackgroundAnimator.start();
+        }
+    };
     private boolean sonoraPageLoaded;
     private boolean adGuardStartupComplete;
     private boolean backgroundPlaybackStartupComplete;
@@ -78,7 +121,8 @@ public final class MainActivity extends Activity {
         // Keep the native player viewport inside the system-bar safe area so
         // the status icons never overlap SONORA's search/header controls.
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF0E1B2C);
+        rootLayout = root;
+        root.setBackgroundColor(APP_BACKGROUND);
 
         geckoView = new GeckoView(this);
         FrameLayout.LayoutParams webParams = new FrameLayout.LayoutParams(
@@ -109,10 +153,121 @@ public final class MainActivity extends Activity {
         });
 
         setContentView(root);
+        attachSplashVideo(root);
         root.requestApplyInsets();
 
         requestNotificationPermission();
         initializeGecko();
+    }
+
+    private void attachSplashVideo(FrameLayout root) {
+        VideoView video = new VideoView(this);
+        video.setKeepScreenOn(true);
+        splashVideoView = video;
+
+        FrameLayout.LayoutParams splashParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER);
+        root.addView(video, splashParams);
+
+        setSplashSystemBarsHidden(true);
+
+        video.setOnPreparedListener(player -> {
+            splashPrepared = true;
+            player.setVolume(0f, 0f);
+            if (splashActivityResumed && !splashFinished) {
+                video.start();
+                scheduleSplashBackgroundTransition();
+            }
+        });
+        video.setOnCompletionListener(player -> finishSplashVideo(video));
+        video.setOnErrorListener((player, what, extra) -> {
+            Log.w(TAG, "SONORA_SPLASH_VIDEO_FAILED: what=" + what + " extra=" + extra);
+            finishSplashVideo(video);
+            return true;
+        });
+
+        Uri splashUri = Uri.parse(
+                "android.resource://" + getPackageName() + "/" + R.raw.sonora_splash);
+        video.setVideoURI(splashUri);
+    }
+
+    private void scheduleSplashBackgroundTransition() {
+        if (splashFinished || !splashPrepared || splashVideoView == null
+                || !splashActivityResumed || splashBackgroundTransitionStarted) return;
+        mainHandler.removeCallbacks(splashBackgroundRunnable);
+        long remaining = Math.max(0,
+                SPLASH_LIGHT_TRANSITION_MS - splashVideoView.getCurrentPosition());
+        mainHandler.postDelayed(splashBackgroundRunnable, remaining);
+    }
+
+    private void finishSplashVideo(VideoView video) {
+        if (splashFinished) return;
+        splashFinished = true;
+        mainHandler.removeCallbacks(splashBackgroundRunnable);
+        if (splashBackgroundAnimator != null) {
+            splashBackgroundAnimator.cancel();
+            splashBackgroundAnimator = null;
+        }
+        if (video != null) {
+            video.setOnPreparedListener(null);
+            video.setOnCompletionListener(null);
+            video.setOnErrorListener(null);
+            video.stopPlayback();
+            if (rootLayout != null) rootLayout.removeView(video);
+        }
+        if (splashVideoView == video) splashVideoView = null;
+        if (rootLayout != null) {
+            currentSplashBackgroundColor = APP_BACKGROUND;
+            rootLayout.setBackgroundColor(APP_BACKGROUND);
+        }
+        setSplashSystemBarsHidden(false);
+    }
+
+    private void setSplashSystemBarsHidden(boolean hidden) {
+        int flags = hidden
+                ? View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                : 0;
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        splashActivityResumed = true;
+        if (!splashFinished && splashPrepared && splashVideoView != null) {
+            splashVideoView.start();
+            scheduleSplashBackgroundTransition();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        splashActivityResumed = false;
+        mainHandler.removeCallbacks(splashBackgroundRunnable);
+        if (splashBackgroundAnimator != null) {
+            splashBackgroundAnimator.cancel();
+            splashBackgroundAnimator = null;
+            splashBackgroundTransitionStarted = false;
+        }
+        if (!splashFinished && splashVideoView != null) splashVideoView.pause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        mainHandler.removeCallbacks(splashBackgroundRunnable);
+        if (splashVideoView != null) {
+            splashVideoView.stopPlayback();
+            splashVideoView = null;
+        }
+        super.onDestroy();
     }
 
     private synchronized void initializeGecko() {
