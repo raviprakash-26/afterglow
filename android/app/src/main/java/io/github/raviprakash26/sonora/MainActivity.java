@@ -23,6 +23,7 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.Toast;
 import android.widget.VideoView;
 
@@ -183,14 +184,55 @@ public final class MainActivity extends Activity {
         });
         video.setOnCompletionListener(player -> finishSplashVideo(video));
         video.setOnErrorListener((player, what, extra) -> {
-            Log.w(TAG, "SONORA_SPLASH_VIDEO_FAILED: what=" + what + " extra=" + extra);
-            finishSplashVideo(video);
+            Log.e(TAG, "SONORA_SPLASH_VIDEO_FAILED: what=" + what + " extra=" + extra);
+            showSplashFallback(video);
             return true;
         });
 
         Uri splashUri = Uri.parse(
                 "android.resource://" + getPackageName() + "/" + R.raw.sonora_splash);
         video.setVideoURI(splashUri);
+    }
+
+    /**
+     * Keep the branded launch screen visible if Android cannot decode the bundled
+     * MP4. This avoids exposing the web player immediately on devices/codecs where
+     * VideoView reports a media error.
+     */
+    private void showSplashFallback(VideoView failedVideo) {
+        if (splashFinished || rootLayout == null) return;
+
+        if (failedVideo != null) {
+            failedVideo.setOnPreparedListener(null);
+            failedVideo.setOnCompletionListener(null);
+            failedVideo.setOnErrorListener(null);
+            failedVideo.stopPlayback();
+            rootLayout.removeView(failedVideo);
+        }
+        if (splashVideoView == failedVideo) splashVideoView = null;
+
+        rootLayout.setBackgroundColor(SPLASH_DARK_BACKGROUND);
+        ImageView fallback = new ImageView(this);
+        fallback.setImageResource(R.drawable.splash);
+        fallback.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        fallback.setBackgroundColor(SPLASH_DARK_BACKGROUND);
+        fallback.setAlpha(0f);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER);
+        rootLayout.addView(fallback, params);
+        fallback.animate().alpha(1f).setDuration(280).start();
+        fallback.bringToFront();
+        setSplashSystemBarsHidden(true);
+
+        mainHandler.postDelayed(() -> {
+            if (splashFinished) return;
+            fallback.animate().alpha(0f).setDuration(220).withEndAction(() -> {
+                if (rootLayout != null) rootLayout.removeView(fallback);
+                finishSplashVideo(null);
+            }).start();
+        }, 1800);
     }
 
     private void scheduleSplashBackgroundTransition() {
