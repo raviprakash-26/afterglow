@@ -125,6 +125,9 @@ public final class MainActivity extends Activity {
         // the status icons never overlap SONORA's search/header controls.
         FrameLayout root = new FrameLayout(this);
         rootLayout = root;
+        // Keep the zoomed splash surface clipped to the physical screen bounds.
+        root.setClipChildren(true);
+        root.setClipToPadding(true);
         root.setBackgroundColor(APP_BACKGROUND);
 
         geckoView = new GeckoView(this);
