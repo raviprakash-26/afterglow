@@ -181,6 +181,10 @@ public final class MainActivity extends Activity {
             splashPrepared = true;
             // Play the approved splash video with its original AAC soundtrack.
             player.setVolume(1.0f, 1.0f);
+            // Center-crop the portrait video so it covers the entire device viewport.
+            // This preserves its aspect ratio and trims only the sides on taller screens.
+            video.post(() -> applySplashVideoCenterCrop(video,
+                    player.getVideoWidth(), player.getVideoHeight()));
             if (splashActivityResumed && !splashFinished) {
                 video.start();
                 scheduleSplashBackgroundTransition();
@@ -200,6 +204,33 @@ public final class MainActivity extends Activity {
         Uri splashUri = Uri.parse(
                 "android.resource://" + getPackageName() + "/" + R.raw.sonora_splash);
         video.setVideoURI(splashUri);
+    }
+
+    /**
+     * Scales the splash VideoView uniformly until it covers the full device viewport.
+     * VideoView normally fits the complete frame, which can leave empty bands on
+     * displays whose aspect ratio differs from the 9:16 source video. Scaling the
+     * view around its center gives a center-crop effect while preserving the video
+     * proportions; the root FrameLayout clips the overflow to the screen edges.
+     */
+    private void applySplashVideoCenterCrop(VideoView video, int videoWidth, int videoHeight) {
+        if (rootLayout == null || video == null || videoWidth <= 0 || videoHeight <= 0) return;
+
+        int viewportWidth = rootLayout.getWidth();
+        int viewportHeight = rootLayout.getHeight();
+        if (viewportWidth <= 0 || viewportHeight <= 0
+                || video.getWidth() <= 0 || video.getHeight() <= 0) {
+            return;
+        }
+
+        float videoAspect = (float) videoWidth / (float) videoHeight;
+        float viewportAspect = (float) viewportWidth / (float) viewportHeight;
+        float cropScale = Math.max(videoAspect / viewportAspect, viewportAspect / videoAspect);
+
+        video.setPivotX(video.getWidth() / 2.0f);
+        video.setPivotY(video.getHeight() / 2.0f);
+        video.setScaleX(cropScale);
+        video.setScaleY(cropScale);
     }
 
     private void scheduleSplashBackgroundTransition() {
