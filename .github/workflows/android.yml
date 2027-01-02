@@ -504,6 +504,7 @@ jobs:
           arch: x86_64
           script: bash android/launch-test.sh dist/*.apk
   release:
+    if: github.ref == 'refs/heads/main'
     needs: [build, launch]
     runs-on: ubuntu-latest
     permissions:

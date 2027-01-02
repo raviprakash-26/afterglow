@@ -23,7 +23,6 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.Toast;
 import android.widget.VideoView;
 
@@ -76,6 +75,9 @@ public final class MainActivity extends Activity {
     private boolean splashFinished;
     private boolean splashActivityResumed;
     private boolean splashBackgroundTransitionStarted;
+    private final Runnable splashVideoTimeoutRunnable = () -> {
+        if (!splashFinished && !splashPrepared) finishSplashVideo(splashVideoView);
+    };
 
     private final Runnable splashBackgroundRunnable = new Runnable() {
         @Override
@@ -175,8 +177,10 @@ public final class MainActivity extends Activity {
         setSplashSystemBarsHidden(true);
 
         video.setOnPreparedListener(player -> {
+            mainHandler.removeCallbacks(splashVideoTimeoutRunnable);
             splashPrepared = true;
-            player.setVolume(0f, 0f);
+            // Play the approved splash video with its original AAC soundtrack.
+            player.setVolume(1.0f, 1.0f);
             if (splashActivityResumed && !splashFinished) {
                 video.start();
                 scheduleSplashBackgroundTransition();
@@ -185,54 +189,17 @@ public final class MainActivity extends Activity {
         video.setOnCompletionListener(player -> finishSplashVideo(video));
         video.setOnErrorListener((player, what, extra) -> {
             Log.e(TAG, "SONORA_SPLASH_VIDEO_FAILED: what=" + what + " extra=" + extra);
-            showSplashFallback(video);
+            // Never replace the approved animation with the oversized static logo.
+            finishSplashVideo(video);
             return true;
         });
+
+        // If decoding never becomes ready, release the launch screen instead of hanging.
+        mainHandler.postDelayed(splashVideoTimeoutRunnable, 6000);
 
         Uri splashUri = Uri.parse(
                 "android.resource://" + getPackageName() + "/" + R.raw.sonora_splash);
         video.setVideoURI(splashUri);
-    }
-
-    /**
-     * Keep the branded launch screen visible if Android cannot decode the bundled
-     * MP4. This avoids exposing the web player immediately on devices/codecs where
-     * VideoView reports a media error.
-     */
-    private void showSplashFallback(VideoView failedVideo) {
-        if (splashFinished || rootLayout == null) return;
-
-        if (failedVideo != null) {
-            failedVideo.setOnPreparedListener(null);
-            failedVideo.setOnCompletionListener(null);
-            failedVideo.setOnErrorListener(null);
-            failedVideo.stopPlayback();
-            rootLayout.removeView(failedVideo);
-        }
-        if (splashVideoView == failedVideo) splashVideoView = null;
-
-        rootLayout.setBackgroundColor(SPLASH_DARK_BACKGROUND);
-        ImageView fallback = new ImageView(this);
-        fallback.setImageResource(R.drawable.splash);
-        fallback.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        fallback.setBackgroundColor(SPLASH_DARK_BACKGROUND);
-        fallback.setAlpha(0f);
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                Gravity.CENTER);
-        rootLayout.addView(fallback, params);
-        fallback.animate().alpha(1f).setDuration(280).start();
-        fallback.bringToFront();
-        setSplashSystemBarsHidden(true);
-
-        mainHandler.postDelayed(() -> {
-            if (splashFinished) return;
-            fallback.animate().alpha(0f).setDuration(220).withEndAction(() -> {
-                if (rootLayout != null) rootLayout.removeView(fallback);
-                finishSplashVideo(null);
-            }).start();
-        }, 1800);
     }
 
     private void scheduleSplashBackgroundTransition() {
@@ -247,6 +214,7 @@ public final class MainActivity extends Activity {
     private void finishSplashVideo(VideoView video) {
         if (splashFinished) return;
         splashFinished = true;
+        mainHandler.removeCallbacks(splashVideoTimeoutRunnable);
         mainHandler.removeCallbacks(splashBackgroundRunnable);
         if (splashBackgroundAnimator != null) {
             splashBackgroundAnimator.cancel();
@@ -304,6 +272,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        mainHandler.removeCallbacks(splashVideoTimeoutRunnable);
         mainHandler.removeCallbacks(splashBackgroundRunnable);
         if (splashVideoView != null) {
             splashVideoView.stopPlayback();
