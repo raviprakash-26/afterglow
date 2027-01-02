@@ -1,11 +1,11 @@
 name: Android app
 on:
   push:
-    branches: [main, fix/sonora-splash-audio-129]
+    branches: [main]
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
@@ -16,31 +16,6 @@ jobs:
       test: ${{ steps.key.outputs.test }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install exact approved splash video
-        if: github.ref == 'refs/heads/fix/sonora-splash-audio-129'
-        env:
-          SPLASH_VIDEO_URL: 'https://tmpfiles.org/dl/1798871790.9bd039791e6eaccf/wVevfooF65Ma/sonora_splash.mp4'
-        run: |
-          set -euo pipefail
-          target="android/app/src/main/res/raw/sonora_splash.mp4"
-          curl --fail --location --silent --show-error "$SPLASH_VIDEO_URL" -o "$target"
-          actual_size="$(wc -c < "$target" | tr -d ' ')"
-          if [ "$actual_size" != "364891" ]; then
-            echo "::error::Unexpected splash video size: $actual_size"
-            exit 1
-          fi
-          actual_sha="$(sha256sum "$target" | cut -d ' ' -f1)"
-          expected_sha="a5eb880493c816e732d873d1f877802404a7fabaacd023bace6f5f5c1ca0d9fd"
-          if [ "$actual_sha" != "$expected_sha" ]; then
-            echo "::error::Splash video checksum mismatch"
-            exit 1
-          fi
-          echo "Verified exact approved splash video: $actual_size bytes, SHA-256 $actual_sha"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$target"
-          git commit -m "Add approved Sonora splash animation"
-          git push origin "HEAD:$GITHUB_REF_NAME"
       - uses: actions/checkout@v4
         with:
           repository: AdguardTeam/AdguardBrowserExtension
